@@ -1,26 +1,26 @@
-# Front Panel Audio & Mic Fix (Realtek ALC897 / AC'97 Front Panel)
+# Front Panel Audio & Studio Mic Fix (Realtek ALC897 / AC'97 + DeepFilterNet)
 
-Permanent, portable fix and documentation for PCs where the **rear motherboard speaker works**, the **front-panel wired headset gets power (RGB/LED via USB)**, **but front-panel audio output and microphone recording do not work**.
+Permanent, portable fix and documentation for PCs where the **rear motherboard speaker works**, the **front-panel wired headset gets power (RGB/LED via USB)**, **but front-panel audio output, microphone recording, and background noise suppression need fixing**.
 
 ## Hardware Profile & Root Cause
 
 - **CPU / Board / Codec**: AMD Ryzen 7 5700G · MSI B450M-A PRO MAX II · Realtek **ALC897** (`snd_hda_intel` / `snd_hda_codec_alc662`)
 - **Headset**: Wired HAVIT gaming headset (USB plug is **power-only for LEDs**; audio/mic use the two 3.5 mm jacks on the case front panel).
 - **Root Cause**:
-  - The front-panel audio connector on the PC case is wired without working HD Audio jack-presence detection (common with **AC'97** front-panel headers or budget case PCBs connected to the motherboard's `JAUD1` header).
-  - Because the codec reports `Front Headphone Jack = off` (Node `0x1b`) and `Front Mic Jack = off` (Node `0x19`), the OS assumes nothing is plugged in:
-    - **Linux (PipeWire / WirePlumber)** marks `Headphones` and `Front Microphone` as `not available`, mutes `Headphone`, and falls back to `Line Out` / another mic (e.g. webcam mic).
-    - **Windows** keeps front-panel output/mic disconnected until front-panel jack detection is disabled in the Realtek driver.
+  1. **Missing front-panel jack sense**: The PC case front-panel header (`JAUD1`) uses AC'97 wiring or lacks working HD Audio jack-presence switches, so `Front Headphone Jack` (Node `0x1b`) and `Front Mic Jack` (Node `0x19`) report `off`. PipeWire/WirePlumber marks `Headphones` and `Front Microphone` as `not available`, mutes `Headphone`, and falls back to `Line Out` / webcam mic.
+  2. **Rain-like preamp hiss & background noise**: At 100% mic volume, `Front Mic Boost` defaults to `+30.00 dB` (step `3`) on top of `Capture` (`+30.00 dB`) = `+60 dB` analog gain, creating heavy white/rain hiss and amplifying room noise.
 
 ---
 
 ## Linux Fix (Ubuntu 24.04/26.04, Kali Linux, Debian — PipeWire + WirePlumber)
 
-This user-level fix requires **no `sudo`**, survives reboots and package updates, and lets you switch freely between **Headphones** (front) and **Line Out** (rear speaker) in Sound Settings.
+This user-level setup requires **no `sudo`**, survives reboots and package updates, and sets up **DeepFilterNet** 48 kHz neural noise suppression.
 
 ### Quick Install
 
 ```bash
+git clone https://github.com/ift3k/front-panel-audio-fix.git
+cd front-panel-audio-fix
 chmod +x install.sh
 ./install.sh
 ```
@@ -28,16 +28,16 @@ chmod +x install.sh
 ### What `install.sh` Does
 
 1. Copies `/usr/share/alsa-card-profile/mixer/paths` to `~/.config/alsa-card-profile/paths`.
-2. Adds `state.unplugged = unknown` under `[Jack Front Headphone]` in `analog-output-headphones.conf` and `[Jack Front Mic]` in `analog-input-front-mic.conf` so PipeWire/WirePlumber never hides or mutes the front-panel ports when jack-sense reads `off`.
-3. Installs systemd user overrides (`~/.config/systemd/user/wireplumber.service.d/override.conf` and `pipewire.service.d/override.conf`) setting:
-   ```ini
-   [Service]
-   Environment="ACP_PATHS_DIR=%h/.config/alsa-card-profile/paths"
-   ```
-4. Reloads `systemd --user` and restarts `pipewire`, `pipewire-pulse`, and `wireplumber`.
+2. Patches:
+   - `analog-output-headphones.conf`: adds `state.unplugged = unknown` under `[Jack Front Headphone]`.
+   - `analog-input-front-mic.conf`: adds `state.unplugged = unknown` under `[Jack Front Mic]` and `volume-limit = 2` (`+20.00 dB` max) under `[Element Front Mic Boost]` to stop analog preamp clipping/hiss while keeping voice loud.
+3. Installs systemd user overrides (`~/.config/systemd/user/wireplumber.service.d/override.conf` and `pipewire.service.d/override.conf`) setting `ACP_PATHS_DIR=%h/.config/alsa-card-profile/paths`.
+4. Downloads `libdeep_filter_ladspa.so` (`DeepFilterNet v0.5.6`) to `~/.ladspa/libdeep_filter_ladspa.so`.
+5. Installs `~/.config/pipewire/pipewire.conf.d/99-deepfilter-mic.conf` (`libpipewire-module-filter-chain`, `deep_filter_mono`, `Attenuation Limit (dB) = 100`, `Post Filter Beta = 0.02`, 48 kHz mono), auto-linked to your analog mic source.
+6. Restarts `pipewire`, `pipewire-pulse`, and `wireplumber`, activates `analog-output-headphones` + `analog-input-front-mic`, and sets **`Studio Noise-Cancelled Microphone (DeepFilterNet)`** (`deep_filter_mic`) as default input.
 
 > **Note for older Kali / Debian using PulseAudio (instead of PipeWire):**
-> Edit `/usr/share/pulseaudio/alsa-mixer/paths/analog-output-headphones.conf` and `analog-input-front-mic.conf` with `sudo` to add `state.unplugged = unknown` under `[Jack Front Headphone]` and `[Jack Front Mic]`, then run `pulseaudio -k`.
+> Edit `/usr/share/pulseaudio/alsa-mixer/paths/analog-output-headphones.conf` and `analog-input-front-mic.conf` with `sudo` to add `state.unplugged = unknown` under `[Jack Front Headphone]` and `[Jack Front Mic]`, cap `[Element Front Mic Boost]` with `volume-limit = 2`, then run `pulseaudio -k`.
 
 ### Switching Between Speaker and Headphones
 
@@ -45,27 +45,22 @@ Open **Settings → Sound** and change the **Output Device** port between:
 - **Headphones** (front panel)
 - **Line Out** (rear motherboard speaker)
 
-Because jack detection is bypassed on the front panel, switching is manual in Sound Settings.
+For recording/calls, keep **Input Device** on **Studio Noise-Cancelled Microphone (DeepFilterNet)**.
 
 ---
 
 ## Alternative Linux Fix (Kernel / Driver Level, Requires `sudo`)
 
-If you prefer fixing it at the kernel `snd_hda_intel` level (works for all users and display managers):
-
-1. Install `alsa-tools-gui` (`sudo apt install alsa-tools-gui`) and run `hdajackretask` (or create a firmware patch in `/lib/firmware/hda-jack-retask.fw` setting `NO_PRESENCE` bit `0x100` on `0x19` Front Mic and `0x1b` Front HP Out).
-2. Also disable `Auto-Mute Mode` in `alsamixer` (`sudo alsactl store`), otherwise the kernel will mute the rear `Line Out` speaker permanently.
+1. Install `alsa-tools-gui` (`sudo apt install alsa-tools-gui`) and run `hdajackretask` (or set `NO_PRESENCE` bit `0x100` on `0x19` Front Mic and `0x1b` Front HP Out via `/lib/firmware/hda-jack-retask.fw`).
+2. Disable `Auto-Mute Mode` in `alsamixer` and run `sudo alsactl store` so rear `Line Out` stays usable.
 
 ---
 
 ## Windows 10 / Windows 11 Fix
 
-On Windows, the exact same hardware issue is solved in the Realtek audio driver:
-
-1. Open **Realtek Audio Console** (from the Start menu or Microsoft Store; if using the older classic driver, open **Realtek HD Audio Manager** from Control Panel).
-2. Go to **Device advanced settings** (or **Connector Settings** / gear icon).
-3. Enable **Disable front panel jack detection** (or switch **Front Panel** from *HD Audio* to **AC97 Front Panel**).
-4. Optional: Under **Playback Device**, choose whether front and rear outputs play simultaneously or as two independent streams.
-5. Open **Windows Settings → System → Sound** and confirm:
-   - **Output**: Realtek Audio (Headphones / Speakers)
-   - **Input**: Front Mic / Headset Microphone (not your webcam mic)
+1. Open **Realtek Audio Console** (or **Realtek HD Audio Manager**).
+2. Go to **Device advanced settings** (or **Connector Settings**).
+3. Enable **Disable front panel jack detection** (or switch **Front Panel** to **AC97 Front Panel**).
+4. In **Windows Settings → System → Sound → Input → Device properties**:
+   - Lower **Microphone Boost** to `+10 dB` or `+20 dB` (avoid `+30 dB`).
+   - Enable **Audio Enhancements** (or use **Equalizer APO** + `deep_filter_ladspa-0.5.6-x86_64-pc-windows-msvc.dll` from DeepFilterNet releases for studio-grade noise suppression).
