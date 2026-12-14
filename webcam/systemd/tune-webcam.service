@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply tuned V4L2 settings to Sunplus USB 2.0 Camera
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/tune-webcam.sh /dev/video0
+
+[Install]
+WantedBy=default.target
