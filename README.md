@@ -21,8 +21,20 @@ This user-level setup requires **no `sudo`**, survives reboots and package updat
 ```bash
 git clone https://github.com/ift3k/front-panel-audio-fix.git
 cd front-panel-audio-fix
-chmod +x install.sh
+chmod +x install.sh install-easyeffects.sh
 ./install.sh
+```
+
+To install **only** the EasyEffects headphone EQ + pro voice mic chain + autostart on any Debian/Ubuntu/Kali system:
+
+```bash
+./install-easyeffects.sh
+```
+
+To run the front-panel + DeepFilterNet fix without EasyEffects:
+
+```bash
+./install.sh --no-easyeffects
 ```
 
 ### What `install.sh` Does
@@ -35,6 +47,7 @@ chmod +x install.sh
 4. Downloads `libdeep_filter_ladspa.so` (`DeepFilterNet v0.5.6`) to `~/.ladspa/libdeep_filter_ladspa.so`.
 5. Installs `~/.config/pipewire/pipewire.conf.d/99-deepfilter-mic.conf` (`libpipewire-module-filter-chain`, `deep_filter_mono`, `Attenuation Limit (dB) = 100`, `Post Filter Beta = 0.02`, 48 kHz mono), auto-linked to your analog mic source.
 6. Restarts `pipewire`, `pipewire-pulse`, and `wireplumber`, activates `analog-output-headphones` + `analog-input-front-mic`, and sets **`Studio Noise-Cancelled Microphone (DeepFilterNet)`** (`deep_filter_mic`) as default input.
+7. Runs `install-easyeffects.sh`: installs `easyeffects` and `lsp-plugins-lv2` via `apt` if missing, installs the `Headphone-Bass-Clean` output preset and `Pro-Voice-HD` input preset (`rnnoise`, `gate`, vocal depth/HD `equalizer`, `deesser`, `compressor`, `limiter`), configures silent login autostart (`~/.config/autostart/easyeffects-service.desktop`), and activates both presets.
 
 > **Note for older Kali / Debian using PulseAudio (instead of PipeWire):**
 > Edit `/usr/share/pulseaudio/alsa-mixer/paths/analog-output-headphones.conf` and `analog-input-front-mic.conf` with `sudo` to add `state.unplugged = unknown` under `[Jack Front Headphone]` and `[Jack Front Mic]`, cap `[Element Front Mic Boost]` with `volume-limit = 2`, then run `pulseaudio -k`.

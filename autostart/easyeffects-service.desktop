@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Easy Effects
+Comment=Easy Effects Service
+Exec=/usr/bin/easyeffects --service-mode -w
+Icon=com.github.wwmm.easyeffects
+StartupNotify=false
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;
