@@ -42,6 +42,26 @@ sed "s|^Exec=.*|Exec=/usr/bin/easyeffects ${SERVICE_FLAGS}|" \
   "${SCRIPT_DIR}/autostart/easyeffects-service.desktop" \
   > "${HOME}/.config/autostart/easyeffects-service.desktop"
 
+# Wayfire does not auto-launch ~/.config/autostart/*.desktop; wire it into [autostart] if present
+WAYFIRE_INI="${HOME}/.config/wayfire.ini"
+if [[ -f "${WAYFIRE_INI}" ]] && grep -q '^\[autostart\]' "${WAYFIRE_INI}" && ! grep -q '^easyeffects[[:space:]]*=' "${WAYFIRE_INI}"; then
+  python3 - "${WAYFIRE_INI}" "/usr/bin/easyeffects ${SERVICE_FLAGS}" <<'PYEOF'
+import sys
+path, cmd = sys.argv[1], sys.argv[2]
+with open(path, "r", encoding="utf-8") as f:
+    lines = f.readlines()
+out = []
+inserted = False
+for line in lines:
+    out.append(line)
+    if not inserted and line.strip() == "[autostart]":
+        out.append(f"easyeffects = {cmd}\n")
+        inserted = True
+with open(path, "w", encoding="utf-8") as f:
+    f.writelines(out)
+PYEOF
+fi
+
 echo "[4/4] Starting EasyEffects service and loading presets..."
 if ! pgrep -x easyeffects >/dev/null 2>&1; then
   # shellcheck disable=SC2086
@@ -53,4 +73,4 @@ easyeffects -l Headphone-Bass-Clean || true
 easyeffects -l Pro-Voice-HD || true
 
 echo "EasyEffects setup complete! Active presets:"
-easyeffects -s || true
+easyeffects -a 2>/dev/null || easyeffects -s 2>/dev/null || true
