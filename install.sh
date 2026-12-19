@@ -95,6 +95,7 @@ if command -v pactl >/dev/null 2>&1; then
 fi
 TARGET_SOURCE="${TARGET_SOURCE:-alsa_input.pci-0000_30_00.6.analog-stereo}"
 mkdir -p "${PW_CONF_DIR}"
+cp -a "${SCRIPT_DIR}/pipewire/pipewire.conf.d/10-clock-stability.conf" "${PW_CONF_DIR}/10-clock-stability.conf"
 sed -e "s|@LADSPA_PLUGIN@|${LADSPA_SO}|g" \
     -e "s|@TARGET_SOURCE@|${TARGET_SOURCE}|g" \
     "${SCRIPT_DIR}/pipewire/pipewire.conf.d/99-deepfilter-mic.conf" \
